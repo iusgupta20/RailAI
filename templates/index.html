@@ -1,0 +1,284 @@
+<!-- JS code moved to script tag at end of body -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Railway Surveillance System</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="bg-light">
+    <div class="container py-5">
+        <h1 class="text-center mb-4">Railway Surveillance System</h1>
+        <div class="row justify-content-center">
+            <div class="col-lg-10 col-12 smart-card">
+                <div class="d-flex flex-row flex-wrap align-items-start">
+                    <div class="video-panel me-4 mb-4" style="flex:1 1 400px; max-width: 700px;">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center mb-2">
+                            <div class="d-flex align-items-center">
+                                <button id="start-cam" class="btn btn-success btn-sm me-2"><i class="bi bi-camera-video-fill"></i> Start Camera</button>
+                                <button id="stop-cam" class="btn btn-danger btn-sm me-2"><i class="bi bi-camera-video-off"></i> Stop Camera</button>
+                                <button id="stop-live" class="btn btn-warning btn-sm"><i class="bi bi-x-circle-fill"></i> Stop Live</button>
+                            </div>
+                            <div class="d-flex align-items-center">
+                                <select id="camera-select" class="form-select form-select-sm me-2" style="width:140px;">
+                                    <option value="0">Webcam 1</option>
+                                    <option value="1">Webcam 2</option>
+                                    <option value="external">External CCTV</option>
+                                </select>
+                                <input id="external-url" type="text" class="form-control form-control-sm" placeholder="CCTV URL/Pin" style="width:180px; display:none;">
+                                <button id="connect-cam" class="btn btn-info btn-sm ms-2"><i class="bi bi-plug"></i> Connect</button>
+                            </div>
+                        </div>
+                        <img id="video-feed" src="" class="img-fluid rounded" style="width:100%; min-width:200px; min-height:200px;" alt="Live Video Feed">
+                    </div>
+                        <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css">
+                    <div class="status-panel ms-4 mb-4 p-3" style="flex:0 0 250px;">
+                        <h5 class="mb-3"><i class="bi bi-activity"></i> Status Panel</h5>
+                        <ul class="list-group" id="status-panel">
+                            <li class="list-group-item d-flex justify-content-between align-items-center">
+                                <span>Mode</span>
+                                <span class="fw-bold" id="mode">LIVE</span>
+                            </li>
+                            <li class="list-group-item d-flex justify-content-between align-items-center">
+                                <span>People Count</span>
+                                <span class="fw-bold" id="person_count">0</span>
+                            </li>
+                            <li class="list-group-item d-flex justify-content-between align-items-center">
+                                <span>Bag Count</span>
+                                <span class="fw-bold" id="bag_count">0</span>
+                            </li>
+                            <li class="list-group-item d-flex justify-content-between align-items-center">
+                                <span>Alert</span>
+                                <span class="fw-bold" id="alert_text">System Normal</span>
+                            </li>
+                            <li class="list-group-item d-flex justify-content-between align-items-center">
+                                <span>Risk Level</span>
+                                <span class="fw-bold" id="risk_level" style="color: green;">NORMAL</span>
+                            </li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="row justify-content-center mt-4">
+            <div class="col-lg-10 col-12 smart-card">
+                <form action="/upload" method="post" enctype="multipart/form-data">
+                    <div class="input-group">
+                        <input type="file" name="video" accept=".mp4" class="form-control" required>
+                        <button type="submit" class="btn btn-primary">Upload MP4</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+        <div class="row justify-content-center mt-3">
+            <div class="col-lg-10 col-12 smart-card">
+                <div class="row">
+                    <div class="col-md-8">
+                        <canvas id="live-graph" height="120"></canvas>
+                    </div>
+                    <div class="col-md-4 d-flex align-items-center">
+                        <div id="alert-box" class="alert text-center w-100" style="font-size:1.2rem;font-weight:bold;"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script>
+        // Camera control logic
+        document.getElementById('start-cam').onclick = function() {
+            let camVal = document.getElementById('camera-select').value;
+            document.getElementById('video-feed').src = '/video_feed?cam=' + camVal;
+        };
+        document.getElementById('stop-cam').onclick = function() {
+            document.getElementById('video-feed').src = '';
+        };
+        document.getElementById('stop-live').onclick = function() {
+            document.getElementById('video-feed').src = '';
+        };
+        document.getElementById('connect-cam').onclick = function() {
+            let camVal = document.getElementById('camera-select').value;
+            if (camVal === 'external') {
+                let url = document.getElementById('external-url').value;
+                document.getElementById('video-feed').src = '/video_feed?url=' + encodeURIComponent(url);
+            } else {
+                document.getElementById('video-feed').src = '/video_feed?cam=' + camVal;
+            }
+        };
+        setInterval(function() {
+            fetch('/status').then(resp => resp.json()).then(data => {
+                document.getElementById('mode').innerText = data.mode;
+                document.getElementById('person_count').innerText = data.person_count;
+                document.getElementById('bag_count').innerText = data.bag_count;
+                document.getElementById('alert_text').innerText = data.alert_text;
+                let riskElem = document.getElementById('risk_level');
+                riskElem.innerText = data.risk_level;
+                riskElem.style.color = (data.risk_level === 'CRITICAL') ? 'red' : (data.risk_level === 'WARNING') ? 'orange' : 'green';
+            });
+        }, 2000);
+
+        // Auto-start video analysis only after upload, not on every page load
+        window.addEventListener('DOMContentLoaded', function() {
+            const params = new URLSearchParams(window.location.search);
+            if (params.get('video_uploaded') === '1') {
+                setTimeout(function() {
+                    document.getElementById('video-feed').src = '/video_feed';
+                }, 300); // slight delay to ensure DOM is ready
+                // Remove query param from URL after auto-start
+                window.history.replaceState({}, document.title, window.location.pathname);
+            }
+        });
+        // Chart.js setup
+        let graphLabels = [];
+        let peopleData = [];
+        let bagData = [];
+        const MAX_POINTS = 30;
+        const ctx = document.getElementById('live-graph').getContext('2d');
+        const liveChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: graphLabels,
+                datasets: [
+                    {
+                        label: 'People',
+                        data: peopleData,
+                        borderColor: 'rgba(40,167,69,0.9)',
+                        backgroundColor: 'rgba(40,167,69,0.1)',
+                        tension: 0.3,
+                        fill: true,
+                        pointRadius: 2
+                    },
+                    {
+                        label: 'Bags',
+                        data: bagData,
+                        borderColor: 'rgba(255,193,7,0.9)',
+                        backgroundColor: 'rgba(255,193,7,0.1)',
+                        tension: 0.3,
+                        fill: true,
+                        pointRadius: 2
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                animation: true,
+                plugins: {
+                    legend: { display: true, position: 'top' }
+                },
+                scales: {
+                    y: { beginAtZero: true, suggestedMax: 10 }
+                }
+            }
+        });
+
+        function updateDashboard(data) {
+            document.getElementById('mode').innerText = data.mode;
+            document.getElementById('person_count').innerText = data.person_count;
+            document.getElementById('bag_count').innerText = data.bag_count;
+            document.getElementById('alert_text').innerText = data.alert_text;
+            let riskElem = document.getElementById('risk_level');
+            riskElem.innerText = data.risk_level;
+            if (data.risk_level === 'CRITICAL') riskElem.style.color = 'red';
+            else if (data.risk_level === 'WARNING') riskElem.style.color = 'orange';
+            else riskElem.style.color = 'green';
+            // Alert box
+            let alertBox = document.getElementById('alert-box');
+            alertBox.innerText = data.alert_text;
+            if (data.risk_level === 'CRITICAL') {
+                alertBox.className = 'alert alert-danger text-center w-100';
+            } else if (data.risk_level === 'WARNING') {
+                alertBox.className = 'alert alert-warning text-center w-100';
+            } else {
+                alertBox.className = 'alert alert-success text-center w-100';
+            }
+            // Only update graph if video/live feed is running
+            const videoFeed = document.getElementById('video-feed');
+            if (videoFeed && videoFeed.src && videoFeed.src.includes('/video_feed')) {
+                const now = new Date();
+                const label = now.getHours().toString().padStart(2,'0')+":"+now.getMinutes().toString().padStart(2,'0')+":"+now.getSeconds().toString().padStart(2,'0');
+                graphLabels.push(label);
+                peopleData.push(data.person_count);
+                bagData.push(data.bag_count);
+                if (graphLabels.length > MAX_POINTS) {
+                    graphLabels.shift();
+                    peopleData.shift();
+                    bagData.shift();
+                }
+                liveChart.update();
+            }
+        }
+        // Camera control logic
+        let currentCam = '0';
+        let currentUrl = '';
+        const startBtn = document.getElementById('start-cam');
+        const stopBtn = document.getElementById('stop-cam');
+        const stopLiveBtn = document.getElementById('stop-live');
+        const videoFeed = document.getElementById('video-feed');
+
+        function setButtonStates(isLive) {
+            startBtn.disabled = isLive;
+            stopBtn.disabled = !isLive;
+            stopLiveBtn.disabled = !isLive;
+        }
+        setButtonStates(false);
+
+        startBtn.addEventListener('click', function() {
+            let camVal = document.getElementById('camera-select').value;
+            if (camVal === 'external') {
+                let url = document.getElementById('external-url').value;
+                if (url) {
+                    videoFeed.src = '/video_feed?url=' + encodeURIComponent(url);
+                    currentUrl = url;
+                } else {
+                    alert('Please enter CCTV URL or pin.');
+                    return;
+                }
+            } else {
+                videoFeed.src = '/video_feed?cam=' + camVal;
+                currentCam = camVal;
+            }
+            setButtonStates(true);
+        });
+        stopBtn.addEventListener('click', function() {
+            videoFeed.src = '';
+            setButtonStates(false);
+        });
+        stopLiveBtn.addEventListener('click', function() {
+            videoFeed.src = '';
+            setButtonStates(false);
+        });
+        document.getElementById('camera-select').addEventListener('change', function() {
+            if (this.value === 'external') {
+                document.getElementById('external-url').style.display = 'inline-block';
+            } else {
+                document.getElementById('external-url').style.display = 'none';
+            }
+        });
+        document.getElementById('connect-cam').addEventListener('click', function() {
+            let camVal = document.getElementById('camera-select').value;
+            if (camVal === 'external') {
+                let url = document.getElementById('external-url').value;
+                if (url) {
+                    document.getElementById('video-feed').src = '/video_feed?url=' + encodeURIComponent(url);
+                    currentUrl = url;
+                } else {
+                    alert('Please enter CCTV URL or pin.');
+                }
+            } else {
+                document.getElementById('video-feed').src = '/video_feed?cam=' + camVal;
+                currentCam = camVal;
+            }
+        });
+        // Poll status every 2 seconds
+        setInterval(function() {
+            fetch('/status')
+                .then(resp => resp.json())
+                .then(data => updateDashboard(data));
+        }, 2000);
+        // Initial load
+        fetch('/status').then(resp => resp.json()).then(data => updateDashboard(data));
+    </script>
+</body>
+</html>
